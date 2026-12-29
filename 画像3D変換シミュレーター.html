@@ -1,0 +1,865 @@
+<!DOCTYPE html>
+<html lang="ja" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>画像3D変換シミュレーター</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    html, body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #090d16;
+      color: #e2e8f0;
+      margin: 0;
+      padding: 0;
+      overflow-x: hidden;
+    }
+    /* カスタムレンジスライダー */
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      background: #1e293b;
+      height: 6px;
+      border-radius: 999px;
+      outline: none;
+    }
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 16px;
+      height: 16px;
+      border-radius: 50%;
+      background: #38bdf8;
+      cursor: pointer;
+      border: 2px solid #0f172a;
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.25);
+      transition: transform 0.15s ease;
+    }
+    input[type="range"]::-webkit-slider-thumb:hover {
+      transform: scale(1.12);
+    }
+    /* スクロールバー調整 */
+    .panel-scroll::-webkit-scrollbar {
+      width: 6px;
+    }
+    .panel-scroll::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .panel-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 999px;
+    }
+  </style>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body class="min-h-screen flex flex-col bg-slate-950 text-slate-100">
+  <!-- ヘッダー -->
+  <header class="border-b border-slate-800/80 bg-slate-900/70 backdrop-blur px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="flex items-center gap-3">
+      <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-sky-400 to-indigo-600 flex items-center justify-center shadow-lg shadow-sky-500/20">
+        <svg class="w-5 h-5 text-white" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M21 7.5l-9-5.25L3 7.5m18 0l-9 5.25m9-5.25v9l-9 5.25M3 7.5l9 5.25M3 7.5v9l9 5.25m0-9v9" />
+        </svg>
+      </div>
+      <div>
+        <h1 class="text-base sm:text-lg font-semibold tracking-tight text-white">画像3D変換シミュレーター</h1>
+        <p class="text-xs text-slate-400">PNG / JPG / WebP を輝度・色情報から疑似3D化</p>
+      </div>
+    </div>
+
+    <div class="flex items-center gap-2">
+      <button id="btnResetCamera" type="button" class="px-3 py-2 text-xs font-medium rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 transition cursor-pointer">
+        視点リセット
+      </button>
+      <button id="btnExportObj" type="button" class="px-3.5 py-2 text-xs font-semibold rounded-xl bg-sky-500 hover:bg-sky-400 text-slate-950 shadow-md shadow-sky-500/20 transition cursor-pointer flex items-center gap-1.5">
+        <svg class="w-4 h-4" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4" />
+        </svg>
+        OBJ書き出し
+      </button>
+    </div>
+  </header>
+
+  <!-- メインレイアウト -->
+  <main class="flex-1 grid grid-cols-1 lg:grid-cols-12 min-h-0">
+    <!-- 3Dビューア領域 -->
+    <section class="lg:col-span-8 xl:col-span-9 relative min-h-[420px] sm:min-h-[540px] lg:min-h-[calc(100vh-65px)] bg-slate-950 overflow-hidden">
+      <div id="canvasContainer" class="w-full h-full"></div>
+
+      <!-- オーバーレイ：ステータス＆操作ヒント -->
+      <div class="pointer-events-none absolute top-3 left-3 right-3 flex flex-wrap items-start justify-between gap-2">
+        <div id="statusBadge" class="pointer-events-auto px-3 py-1.5 rounded-xl bg-slate-900/80 backdrop-blur border border-slate-700/70 text-xs text-slate-200 flex items-center gap-2">
+          <span class="w-2 h-2 rounded-full bg-emerald-400"></span>
+          <span id="statusText">サンプル準備完了</span>
+        </div>
+        <div class="px-3 py-1.5 rounded-xl bg-slate-900/70 backdrop-blur border border-slate-800 text-[11px] text-slate-400 hidden sm:block">
+          ドラッグ: 回転 / 右ドラッグ: 平行移動 / ホイール: ズーム
+        </div>
+      </div>
+
+      <!-- 控えめな注意書き -->
+      <div class="pointer-events-none absolute bottom-3 left-3 right-3 flex justify-center">
+        <p class="px-3 py-1.5 rounded-xl bg-slate-900/75 backdrop-blur border border-slate-800/80 text-[11px] text-slate-400 text-center max-w-2xl">
+          ※ 単眼AIによる完全な3D復元ではなく、画像の輝度・色情報をもとにした高さマップ／疑似3D変換です。
+        </p>
+      </div>
+    </section>
+
+    <!-- コントロールパネル -->
+    <aside class="lg:col-span-4 xl:col-span-3 border-t lg:border-t-0 lg:border-l border-slate-800/80 bg-slate-900/60 panel-scroll lg:max-h-[calc(100vh-65px)] lg:overflow-y-auto p-4 space-y-5">
+      <!-- 画像アップロード -->
+      <div class="space-y-2.5">
+        <div class="flex items-center justify-between">
+          <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">入力画像</h2>
+          <input id="fileInput" type="file" accept="image/png,image/jpeg,image/webp" class="hidden" />
+          <button id="btnSelectFile" type="button" class="text-xs text-sky-400 hover:text-sky-300 font-medium cursor-pointer">
+            ファイル選択
+          </button>
+        </div>
+
+        <div id="dropZone" class="rounded-2xl border-2 border-dashed border-slate-700 hover:border-sky-400/80 bg-slate-950/60 p-4 text-center transition cursor-pointer">
+          <div class="flex flex-col items-center gap-2">
+            <img id="previewThumb" src="https://placehold.co/160x100/0f172a/38bdf8?text=Preview" alt="プレビュー" class="w-28 h-16 object-cover rounded-lg border border-slate-800 hidden" onerror="this.style.display='none'" />
+            <svg id="dropIcon" class="w-7 h-7 text-slate-400" fill="none" stroke="currentColor" stroke-width="1.6" viewBox="0 0 24 24">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 16v-8m0 0l-3 3m3-3l3 3M6.75 19.5h10.5A2.25 2.25 0 0019.5 17.25V6.75A2.25 2.25 0 0017.25 4.5H6.75A2.25 2.25 0 004.5 6.75v10.5A2.25 2.25 0 006.75 19.5z" />
+            </svg>
+            <div class="text-xs text-slate-300 font-medium">PNG / JPG / WebP をドロップ</div>
+            <div class="text-[11px] text-slate-500">またはクリックして選択</div>
+          </div>
+        </div>
+
+        <!-- サンプル生成ボタン -->
+        <div class="grid grid-cols-2 gap-2">
+          <button id="btnSampleGrad" type="button" class="px-3 py-2 text-xs font-medium rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+            サンプル: 地形グラデ
+          </button>
+          <button id="btnSampleGeo" type="button" class="px-3 py-2 text-xs font-medium rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 transition cursor-pointer">
+            サンプル: 幾何学模様
+          </button>
+        </div>
+      </div>
+
+      <!-- 変換モード -->
+      <div class="space-y-2">
+        <h2 class="text-xs font-semibold uppercase tracking-wider text-slate-400">3D変換モード</h2>
+        <div class="grid grid-cols-3 gap-1.5 bg-slate-950 p-1 rounded-xl border border-slate-800" role="tablist">
+          <button type="button" data-mode="heightmap" class="mode-btn py-2 px-2 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 transition cursor-pointer">
+            ハイトマップ
+          </button>
+          <button type="button" data-mode="voxel" class="mode-btn py-2 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition cursor-pointer">
+            ボクセル柱状
+          </button>
+          <button type="button" data-mode="layers" class="mode-btn py-2 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition cursor-pointer">
+            3Dレイヤー
+          </button>
+        </div>
+      </div>
+
+      <!-- パラメータスライダー -->
+      <div class="space-y-3.5 bg-slate-950/50 border border-slate-800/80 rounded-2xl p-3.5">
+        <div>
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="resolutionRange" class="text-slate-300 font-medium">解像度（サンプリング幅）</label>
+            <span id="resolutionVal" class="text-sky-400 font-mono">96</span>
+          </div>
+          <input id="resolutionRange" type="range" min="24" max="180" step="4" value="96" class="w-full" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="heightRange" class="text-slate-300 font-medium">高さスケール</label>
+            <span id="heightVal" class="text-sky-400 font-mono">4.5</span>
+          </div>
+          <input id="heightRange" type="range" min="0.2" max="12" step="0.1" value="4.5" class="w-full" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="smoothRange" class="text-slate-300 font-medium">スムージング</label>
+            <span id="smoothVal" class="text-sky-400 font-mono">1</span>
+          </div>
+          <input id="smoothRange" type="range" min="0" max="5" step="1" value="1" class="w-full" />
+        </div>
+
+        <div>
+          <div class="flex justify-between text-xs mb-1.5">
+            <label for="lightAngleRange" class="text-slate-300 font-medium">ライト角度</label>
+            <span id="lightAngleVal" class="text-sky-400 font-mono">45°</span>
+          </div>
+          <input id="lightAngleRange" type="range" min="0" max="360" step="1" value="45" class="w-full" />
+        </div>
+      </div>
+
+      <!-- トグルスイッチ群 -->
+      <div class="grid grid-cols-3 gap-2">
+        <button id="btnInvert" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 transition cursor-pointer" aria-pressed="false">
+          反転: OFF
+        </button>
+        <button id="btnWireframe" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 transition cursor-pointer" aria-pressed="false">
+          ワイヤー: OFF
+        </button>
+        <button id="btnAutoRotate" type="button" class="px-2.5 py-2.5 rounded-xl text-xs font-medium border border-sky-500/50 bg-sky-500/15 text-sky-300 transition cursor-pointer" aria-pressed="true">
+          自動回転: ON
+        </button>
+      </div>
+
+      <!-- メッセージ表示領域（alert代替） -->
+      <div id="toastMessage" class="hidden rounded-xl px-3 py-2 text-xs border border-amber-500/40 bg-amber-500/10 text-amber-200"></div>
+    </aside>
+  </main>
+
+  <script type="module">
+    import * as THREE from 'three';
+    import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+    // =========================================================
+    // 状態管理
+    // =========================================================
+    const state = {
+      mode: 'heightmap', // 'heightmap' | 'voxel' | 'layers'
+      resolution: 96,
+      heightScale: 4.5,
+      smoothing: 1,
+      lightAngle: 45,
+      invert: false,
+      wireframe: false,
+      autoRotate: true,
+      imgWidth: 512,
+      imgHeight: 512,
+      rawPixels: null // Uint8ClampedArray (RGBA)
+    };
+
+    // DOM参照
+    const container = document.getElementById('canvasContainer');
+    const fileInput = document.getElementById('fileInput');
+    const dropZone = document.getElementById('dropZone');
+    const previewThumb = document.getElementById('previewThumb');
+    const dropIcon = document.getElementById('dropIcon');
+    const statusText = document.getElementById('statusText');
+    const toastMessage = document.getElementById('toastMessage');
+
+    const resolutionRange = document.getElementById('resolutionRange');
+    const heightRange = document.getElementById('heightRange');
+    const smoothRange = document.getElementById('smoothRange');
+    const lightAngleRange = document.getElementById('lightAngleRange');
+
+    const resolutionVal = document.getElementById('resolutionVal');
+    const heightVal = document.getElementById('heightVal');
+    const smoothVal = document.getElementById('smoothVal');
+    const lightAngleVal = document.getElementById('lightAngleVal');
+
+    const btnInvert = document.getElementById('btnInvert');
+    const btnWireframe = document.getElementById('btnWireframe');
+    const btnAutoRotate = document.getElementById('btnAutoRotate');
+    const btnResetCamera = document.getElementById('btnResetCamera');
+    const btnExportObj = document.getElementById('btnExportObj');
+    const btnSelectFile = document.getElementById('btnSelectFile');
+    const btnSampleGrad = document.getElementById('btnSampleGrad');
+    const btnSampleGeo = document.getElementById('btnSampleGeo');
+    const modeButtons = document.querySelectorAll('.mode-btn');
+
+    function showToast(msg, isError = false) {
+      toastMessage.textContent = msg;
+      toastMessage.className = isError
+        ? 'rounded-xl px-3 py-2 text-xs border border-rose-500/50 bg-rose-500/15 text-rose-200'
+        : 'rounded-xl px-3 py-2 text-xs border border-sky-500/40 bg-sky-500/10 text-sky-200';
+      toastMessage.classList.remove('hidden');
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => toastMessage.classList.add('hidden'), 3600);
+    }
+
+    // =========================================================
+    // Three.js 初期化
+    // =========================================================
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x090d16);
+    scene.fog = new THREE.FogExp2(0x090d16, 0.018);
+
+    const camera = new THREE.PerspectiveCamera(48, 1, 0.1, 200);
+    camera.position.set(0, 11, 16);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    container.appendChild(renderer.domElement);
+
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.enableDamping = true;
+    controls.dampingFactor = 0.06;
+    controls.autoRotate = state.autoRotate;
+    controls.autoRotateSpeed = 1.1;
+
+    // ライティング
+    const ambientLight = new THREE.AmbientLight(0xcbd5e1, 0.65);
+    scene.add(ambientLight);
+
+    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x1e293b, 0.45);
+    scene.add(hemiLight);
+
+    const dirLight = new THREE.DirectionalLight(0xffffff, 1.8);
+    dirLight.castShadow = true;
+    dirLight.shadow.mapSize.width = 1024;
+    dirLight.shadow.mapSize.height = 1024;
+    scene.add(dirLight);
+
+    // 補助グリッド
+    const gridHelper = new THREE.GridHelper(22, 22, 0x334155, 0x1e293b);
+    gridHelper.position.y = -0.05;
+    scene.add(gridHelper);
+
+    // 3Dオブジェクト格納グループ
+    const modelGroup = new THREE.Group();
+    scene.add(modelGroup);
+
+    function updateLightPosition() {
+      const rad = (state.lightAngle * Math.PI) / 180;
+      const radius = 16;
+      dirLight.position.set(Math.cos(rad) * radius, 14, Math.sin(rad) * radius);
+    }
+    updateLightPosition();
+
+    function resizeRenderer() {
+      const rect = container.getBoundingClientRect();
+      const w = Math.max(1, rect.width);
+      const h = Math.max(1, rect.height);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      renderer.setSize(w, h);
+    }
+    window.addEventListener('resize', resizeRenderer);
+    resizeRenderer();
+
+    function resetCamera() {
+      camera.position.set(0, 11, 16);
+      controls.target.set(0, 1.2, 0);
+      controls.update();
+    }
+    resetCamera();
+
+    // =========================================================
+    // 画像解析・サンプリング処理
+    // =========================================================
+    const workCanvas = document.createElement('canvas');
+    const workCtx = workCanvas.getContext('2d', { willReadFrequently: true });
+
+    function loadImageDataUrl(dataUrl, label = '画像') {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const maxSide = 512;
+          let w = img.naturalWidth || img.width;
+          let h = img.naturalHeight || img.height;
+          if (w > maxSide || h > maxSide) {
+            const scale = maxSide / Math.max(w, h);
+            w = Math.max(1, Math.round(w * scale));
+            h = Math.max(1, Math.round(h * scale));
+          }
+          workCanvas.width = w;
+          workCanvas.height = h;
+          workCtx.clearRect(0, 0, w, h);
+          workCtx.drawImage(img, 0, 0, w, h);
+
+          state.imgWidth = w;
+          state.imgHeight = h;
+          state.rawPixels = workCtx.getImageData(0, 0, w, h).data;
+
+          previewThumb.src = dataUrl;
+          previewThumb.classList.remove('hidden');
+          dropIcon.classList.add('hidden');
+
+          statusText.textContent = `${label} (${img.naturalWidth}×${img.naturalHeight})`;
+          rebuild3D();
+        } catch (err) {
+          showToast('画像の解析に失敗しました。', true);
+        }
+      };
+      img.onerror = () => showToast('画像を読み込めませんでした。PNG/JPG/WebPをお試しください。', true);
+      img.src = dataUrl;
+    }
+
+    function generateSample(type) {
+      const size = 320;
+      const c = document.createElement('canvas');
+      c.width = size;
+      c.height = size;
+      const ctx = c.getContext('2d');
+
+      if (type === 'grad') {
+        // 地形風の放射＆線形グラデーション＋等高線風リング
+        const grad = ctx.createLinearGradient(0, 0, size, size);
+        grad.addColorStop(0, '#0ea5e9');
+        grad.addColorStop(0.35, '#22c55e');
+        grad.addColorStop(0.7, '#eab308');
+        grad.addColorStop(1, '#f8fafc');
+        ctx.fillStyle = grad;
+        ctx.fillRect(0, 0, size, size);
+
+        for (let i = 4; i >= 1; i--) {
+          const r = i * 32;
+          const rg = ctx.createRadialGradient(size * 0.52, size * 0.48, 6, size * 0.52, size * 0.48, r);
+          rg.addColorStop(0, 'rgba(255,255,255,0.9)');
+          rg.addColorStop(1, 'rgba(15,23,42,0.0)');
+          ctx.fillStyle = rg;
+          ctx.beginPath();
+          ctx.arc(size * 0.52, size * 0.48, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        loadImageDataUrl(c.toDataURL('image/png'), 'サンプル: 地形グラデ');
+      } else {
+        // 幾何学模様
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, size, size);
+
+        const step = 40;
+        for (let y = 0; y < size; y += step) {
+          for (let x = 0; x < size; x += step) {
+            const idx = ((x / step) + (y / step)) % 4;
+            const colors = ['#38bdf8', '#a855f7', '#f97316', '#10b981'];
+            ctx.fillStyle = colors[idx];
+            ctx.beginPath();
+            if (idx % 2 === 0) {
+              ctx.arc(x + step / 2, y + step / 2, step * 0.42, 0, Math.PI * 2);
+            } else {
+              ctx.roundRect(x + 5, y + 5, step - 10, step - 10, 8);
+            }
+            ctx.fill();
+          }
+        }
+        loadImageDataUrl(c.toDataURL('image/png'), 'サンプル: 幾何学模様');
+      }
+    }
+
+    /**
+     * 画像ピクセルから解像度グリッド（heights, colors）を生成
+     */
+    function buildGridData() {
+      const aspect = state.imgWidth / Math.max(1, state.imgHeight);
+      const segX = state.resolution;
+      const segY = Math.max(12, Math.round(state.resolution / aspect));
+      const count = segX * segY;
+
+      const heights = new Float32Array(count);
+      const colors = new Float32Array(count * 3);
+
+      const src = state.rawPixels;
+      const sw = state.imgWidth;
+      const sh = state.imgHeight;
+
+      for (let gy = 0; gy < segY; gy++) {
+        const v = segY > 1 ? gy / (segY - 1) : 0;
+        const py = Math.min(sh - 1, Math.floor(v * (sh - 1)));
+        for (let gx = 0; gx < segX; gx++) {
+          const u = segX > 1 ? gx / (segX - 1) : 0;
+          const px = Math.min(sw - 1, Math.floor(u * (sw - 1)));
+          const si = (py * sw + px) * 4;
+
+          const r = src[si] / 255;
+          const g = src[si + 1] / 255;
+          const b = src[si + 2] / 255;
+
+          // 知覚輝度 (Rec.709)
+          let lum = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          if (state.invert) lum = 1 - lum;
+
+          const idx = gy * segX + gx;
+          heights[idx] = lum;
+          colors[idx * 3] = r;
+          colors[idx * 3 + 1] = g;
+          colors[idx * 3 + 2] = b;
+        }
+      }
+
+      // ボックスフィルタによるスムージング
+      let current = heights;
+      for (let pass = 0; pass < state.smoothing; pass++) {
+        const next = new Float32Array(count);
+        for (let gy = 0; gy < segY; gy++) {
+          for (let gx = 0; gx < segX; gx++) {
+            let sum = 0;
+            let n = 0;
+            for (let dy = -1; dy <= 1; dy++) {
+              const ny = gy + dy;
+              if (ny < 0 || ny >= segY) continue;
+              for (let dx = -1; dx <= 1; dx++) {
+                const nx = gx + dx;
+                if (nx < 0 || nx >= segX) continue;
+                sum += current[ny * segX + nx];
+                n++;
+              }
+            }
+            next[gy * segX + gx] = sum / n;
+          }
+        }
+        current = next;
+      }
+
+      return { segX, segY, aspect, heights: current, colors };
+    }
+
+    // =========================================================
+    // 3Dメッシュ生成（3モード）
+    // =========================================================
+    function clearModelGroup() {
+      while (modelGroup.children.length > 0) {
+        const child = modelGroup.children[0];
+        modelGroup.remove(child);
+        if (child.geometry) child.geometry.dispose();
+        if (child.material) {
+          if (Array.isArray(child.material)) child.material.forEach(m => m.dispose());
+          else child.material.dispose();
+        }
+      }
+    }
+
+    function buildHeightmapMesh(grid) {
+      const { segX, segY, aspect, heights, colors } = grid;
+      const width = 12;
+      const depth = width / aspect;
+
+      const geo = new THREE.PlaneGeometry(width, depth, segX - 1, segY - 1);
+      geo.rotateX(-Math.PI / 2);
+
+      const pos = geo.attributes.position;
+      const colAttr = new Float32Array(pos.count * 3);
+
+      for (let i = 0; i < pos.count; i++) {
+        const h = heights[i] * state.heightScale;
+        pos.setY(i, h);
+        colAttr[i * 3] = colors[i * 3];
+        colAttr[i * 3 + 1] = colors[i * 3 + 1];
+        colAttr[i * 3 + 2] = colors[i * 3 + 2];
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(colAttr, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.55,
+        metalness: 0.08,
+        wireframe: state.wireframe,
+        side: THREE.DoubleSide
+      });
+
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.castShadow = true;
+      mesh.receiveShadow = true;
+      modelGroup.add(mesh);
+    }
+
+    function buildVoxelMesh(grid) {
+      const { segX, segY, aspect, heights, colors } = grid;
+      const width = 12;
+      const depth = width / aspect;
+      const cellW = width / segX;
+      const cellD = depth / segY;
+
+      const boxGeo = new THREE.BoxGeometry(cellW * 0.9, 1, cellD * 0.9);
+      // 底面をy=0に合わせるためシフト
+      boxGeo.translate(0, 0.5, 0);
+
+      const mat = new THREE.MeshStandardMaterial({
+        roughness: 0.45,
+        metalness: 0.1,
+        wireframe: state.wireframe
+      });
+
+      const total = segX * segY;
+      const instMesh = new THREE.InstancedMesh(boxGeo, mat, total);
+      instMesh.castShadow = true;
+      instMesh.receiveShadow = true;
+
+      const dummy = new THREE.Object3D();
+      const tmpColor = new THREE.Color();
+
+      for (let gy = 0; gy < segY; gy++) {
+        for (let gx = 0; gx < segX; gx++) {
+          const idx = gy * segX + gx;
+          const h = Math.max(0.08, heights[idx] * state.heightScale);
+          const x = (gx + 0.5) * cellW - width / 2;
+          const z = (gy + 0.5) * cellD - depth / 2;
+
+          dummy.position.set(x, 0, z);
+          dummy.scale.set(1, h, 1);
+          dummy.updateMatrix();
+          instMesh.setMatrixAt(idx, dummy.matrix);
+
+          tmpColor.setRGB(colors[idx * 3], colors[idx * 3 + 1], colors[idx * 3 + 2]);
+          instMesh.setColorAt(idx, tmpColor);
+        }
+      }
+      instMesh.instanceMatrix.needsUpdate = true;
+      if (instMesh.instanceColor) instMesh.instanceColor.needsUpdate = true;
+      modelGroup.add(instMesh);
+    }
+
+    function buildLayersMesh(grid) {
+      const { segX, segY, aspect, heights, colors } = grid;
+      const width = 12;
+      const depth = width / aspect;
+      const slices = 10;
+      const totalHeight = Math.max(0.6, state.heightScale);
+
+      const planeGeo = new THREE.PlaneGeometry(width, depth, segX - 1, segY - 1);
+      planeGeo.rotateX(-Math.PI / 2);
+
+      for (let s = 0; s < slices; s++) {
+        const threshold = s / slices;
+        const yPos = (s / Math.max(1, slices - 1)) * totalHeight;
+
+        const texCanvas = document.createElement('canvas');
+        texCanvas.width = segX;
+        texCanvas.height = segY;
+        const tctx = texCanvas.getContext('2d');
+        const imgData = tctx.createImageData(segX, segY);
+
+        for (let i = 0; i < segX * segY; i++) {
+          const h = heights[i];
+          const visible = h >= threshold;
+          imgData.data[i * 4] = Math.round(colors[i * 3] * 255);
+          imgData.data[i * 4 + 1] = Math.round(colors[i * 3 + 1] * 255);
+          imgData.data[i * 4 + 2] = Math.round(colors[i * 3 + 2] * 255);
+          imgData.data[i * 4 + 3] = visible ? 225 : 0;
+        }
+        tctx.putImageData(imgData, 0, 0);
+
+        const texture = new THREE.CanvasTexture(texCanvas);
+        texture.magFilter = THREE.NearestFilter;
+        texture.minFilter = THREE.LinearFilter;
+        texture.colorSpace = THREE.SRGBColorSpace;
+
+        const mat = new THREE.MeshBasicMaterial({
+          map: texture,
+          transparent: true,
+          alphaTest: 0.08,
+          side: THREE.DoubleSide,
+          wireframe: state.wireframe
+        });
+
+        const sliceMesh = new THREE.Mesh(planeGeo.clone(), mat);
+        sliceMesh.position.y = yPos;
+        modelGroup.add(sliceMesh);
+      }
+      planeGeo.dispose();
+    }
+
+    function rebuild3D() {
+      if (!state.rawPixels) return;
+      try {
+        clearModelGroup();
+        const grid = buildGridData();
+
+        if (state.mode === 'heightmap') {
+          buildHeightmapMesh(grid);
+        } else if (state.mode === 'voxel') {
+          buildVoxelMesh(grid);
+        } else {
+          buildLayersMesh(grid);
+        }
+      } catch (err) {
+        showToast('3Dメッシュの生成中にエラーが発生しました。', true);
+      }
+    }
+
+    // =========================================================
+    // OBJ エクスポート（ダウンロード）
+    // =========================================================
+    function exportOBJ() {
+      if (!state.rawPixels) {
+        showToast('書き出す3Dデータがありません。', true);
+        return;
+      }
+      try {
+        const lines = ['# Generated by 画像3D変換シミュレーター'];
+        let vertexOffset = 1;
+
+        modelGroup.updateMatrixWorld(true);
+
+        modelGroup.traverse((child) => {
+          if (!child.isMesh || !child.geometry) return;
+
+          if (child.isInstancedMesh) {
+            const baseGeo = child.geometry;
+            const posAttr = baseGeo.attributes.position;
+            const idxAttr = baseGeo.index;
+            const mat4 = new THREE.Matrix4();
+            const worldMat = new THREE.Matrix4();
+            const v = new THREE.Vector3();
+
+            for (let i = 0; i < child.count; i++) {
+              child.getMatrixAt(i, mat4);
+              worldMat.multiplyMatrices(child.matrixWorld, mat4);
+
+              for (let k = 0; k < posAttr.count; k++) {
+                v.fromBufferAttribute(posAttr, k).applyMatrix4(worldMat);
+                lines.push(`v ${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.z.toFixed(4)}`);
+              }
+              if (idxAttr) {
+                for (let f = 0; f < idxAttr.count; f += 3) {
+                  const a = idxAttr.getX(f) + vertexOffset;
+                  const b = idxAttr.getX(f + 1) + vertexOffset;
+                  const c = idxAttr.getX(f + 2) + vertexOffset;
+                  lines.push(`f ${a} ${b} ${c}`);
+                }
+              }
+              vertexOffset += posAttr.count;
+            }
+          } else {
+            const geo = child.geometry;
+            const posAttr = geo.attributes.position;
+            const idxAttr = geo.index;
+            const v = new THREE.Vector3();
+
+            for (let k = 0; k < posAttr.count; k++) {
+              v.fromBufferAttribute(posAttr, k).applyMatrix4(child.matrixWorld);
+              lines.push(`v ${v.x.toFixed(4)} ${v.y.toFixed(4)} ${v.z.toFixed(4)}`);
+            }
+            if (idxAttr) {
+              for (let f = 0; f < idxAttr.count; f += 3) {
+                const a = idxAttr.getX(f) + vertexOffset;
+                const b = idxAttr.getX(f + 1) + vertexOffset;
+                const c = idxAttr.getX(f + 2) + vertexOffset;
+                lines.push(`f ${a} ${b} ${c}`);
+              }
+            }
+            vertexOffset += posAttr.count;
+          }
+        });
+
+        const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `image-3d-${state.mode}.obj`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+        showToast(`OBJファイルを書き出しました（${state.mode}）`);
+      } catch (err) {
+        showToast('OBJ書き出しに失敗しました。', true);
+      }
+    }
+
+    // =========================================================
+    // イベントリスナー
+    // =========================================================
+    function handleFile(file) {
+      if (!file) return;
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+        showToast('PNG / JPG / WebP ファイルを選択してください。', true);
+        return;
+      }
+      const reader = new FileReader();
+      reader.onload = (e) => loadImageDataUrl(e.target.result, file.name);
+      reader.readAsDataURL(file);
+    }
+
+    btnSelectFile.addEventListener('click', () => fileInput.click());
+    dropZone.addEventListener('click', () => fileInput.click());
+    fileInput.addEventListener('change', (e) => handleFile(e.target.files[0]));
+
+    dropZone.addEventListener('dragover', (e) => {
+      e.preventDefault();
+      dropZone.classList.add('border-sky-400', 'bg-sky-500/10');
+    });
+    dropZone.addEventListener('dragleave', () => {
+      dropZone.classList.remove('border-sky-400', 'bg-sky-500/10');
+    });
+    dropZone.addEventListener('drop', (e) => {
+      e.preventDefault();
+      dropZone.classList.remove('border-sky-400', 'bg-sky-500/10');
+      const file = e.dataTransfer?.files?.[0];
+      handleFile(file);
+    });
+
+    btnSampleGrad.addEventListener('click', () => generateSample('grad'));
+    btnSampleGeo.addEventListener('click', () => generateSample('geo'));
+
+    modeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        state.mode = btn.dataset.mode;
+        modeButtons.forEach((b) => {
+          const active = b.dataset.mode === state.mode;
+          b.className = active
+            ? 'mode-btn py-2 px-2 text-xs font-medium rounded-lg bg-sky-500 text-slate-950 transition cursor-pointer'
+            : 'mode-btn py-2 px-2 text-xs font-medium rounded-lg text-slate-300 hover:text-white transition cursor-pointer';
+        });
+        rebuild3D();
+      });
+    });
+
+    resolutionRange.addEventListener('input', (e) => {
+      state.resolution = Number(e.target.value);
+      resolutionVal.textContent = String(state.resolution);
+      rebuild3D();
+    });
+
+    heightRange.addEventListener('input', (e) => {
+      state.heightScale = Number(e.target.value);
+      heightVal.textContent = state.heightScale.toFixed(1);
+      rebuild3D();
+    });
+
+    smoothRange.addEventListener('input', (e) => {
+      state.smoothing = Number(e.target.value);
+      smoothVal.textContent = String(state.smoothing);
+      rebuild3D();
+    });
+
+    lightAngleRange.addEventListener('input', (e) => {
+      state.lightAngle = Number(e.target.value);
+      lightAngleVal.textContent = `${state.lightAngle}°`;
+      updateLightPosition();
+    });
+
+    btnInvert.addEventListener('click', () => {
+      state.invert = !state.invert;
+      btnInvert.textContent = `反転: ${state.invert ? 'ON' : 'OFF'}`;
+      btnInvert.setAttribute('aria-pressed', String(state.invert));
+      rebuild3D();
+    });
+
+    btnWireframe.addEventListener('click', () => {
+      state.wireframe = !state.wireframe;
+      btnWireframe.textContent = `ワイヤー: ${state.wireframe ? 'ON' : 'OFF'}`;
+      btnWireframe.setAttribute('aria-pressed', String(state.wireframe));
+      rebuild3D();
+    });
+
+    btnAutoRotate.addEventListener('click', () => {
+      state.autoRotate = !state.autoRotate;
+      controls.autoRotate = state.autoRotate;
+      btnAutoRotate.textContent = `自動回転: ${state.autoRotate ? 'ON' : 'OFF'}`;
+      btnAutoRotate.setAttribute('aria-pressed', String(state.autoRotate));
+      btnAutoRotate.className = state.autoRotate
+        ? 'px-2.5 py-2.5 rounded-xl text-xs font-medium border border-sky-500/50 bg-sky-500/15 text-sky-300 transition cursor-pointer'
+        : 'px-2.5 py-2.5 rounded-xl text-xs font-medium border border-slate-700 bg-slate-800/70 hover:bg-slate-800 text-slate-200 transition cursor-pointer';
+    });
+
+    btnResetCamera.addEventListener('click', resetCamera);
+    btnExportObj.addEventListener('click', exportOBJ);
+
+    // アニメーションループ
+    function animate() {
+      requestAnimationFrame(animate);
+      controls.update();
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // 初期サンプル生成
+    generateSample('grad');
+  </script>
+</body>
+</html>
